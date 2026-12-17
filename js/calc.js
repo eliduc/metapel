@@ -184,6 +184,71 @@ window.MetapelCalc = (function () {
   }
   // подписи «по местам» (своя картинка на каждое место): бланк Claims и документ
   function tsPerPlace(rec) { return !!(rec && (rec.claims === true || rec.kind === 'doc')); }
+  var DOC_ROLE_KIND = { care: 'care-day', fam: 'family-week' };
+  // места роли — в порядке записи (порядок фиксируется при сохранении документа)
+  function docPlacesOf(rec, role) {
+    return ((rec && rec.places) || []).filter(function (p) { return p && p.type === 'sig' && p.signer === role; });
+  }
+  // места документа как «слоты» модуля подписи: kind роли (по нему app.js
+  // tsBuildSigned раскладывает подписи), страница, doc: true (поворот страницы и
+  // вписывание подписи — см. timesheet-sign.js stampMulti)
+  function docSlots(rec) {
+    var out = [];
+    ['care', 'fam'].forEach(function (role) {
+      docPlacesOf(rec, role).forEach(function (p) {
+        out.push({ kind: DOC_ROLE_KIND[role], page: p.page, cx: p.cx, cy: p.cy, w: p.w, h: p.h, doc: true });
+      });
+    });
+    return out;
+  }
+  // { care: { done, need }, fam: { done, need } }; need 0 — у роли мест нет
+  function docProgress(rec) {
+    var out = {};
+    ['care', 'fam'].forEach(function (role) {
+      var need = docPlacesOf(rec, role).length;
+      var flag = rec && rec[role === 'care' ? 'caregiverSigned' : 'familySigned'];
+      out[role] = { done: flag ? Math.min(timesheetSigsCount(rec, role), need) : 0, need: need };
+    });
+    return out;
+  }
+  // 'waiting' — ждёт подписей; 'full' — подписаны все места; 'sent' — отослан
+  function docStatus(rec) {
+    var p = docProgress(rec);
+    var roles = ['care', 'fam'].filter(function (r) { return p[r].need > 0; });
+    var all = roles.length > 0 && roles.every(function (r) { return p[r].done === p[r].need; });
+    if (!all) return 'waiting';
+    return rec.sentMarked ? 'sent' : 'full';
+  }
+  // запись документа годится для подписания (защита от битой записи)
+  function docValid(rec) {
+    if (!isDoc(rec) || !Array.isArray(rec.places)) return false;
+    if (rec.places.length < 1 || rec.places.length > DOC_MAX_PLACES) return false;
+    return rec.places.every(function (p) {
+      return !!p && p.type === 'sig' && (p.signer === 'care' || p.signer === 'fam') &&
+        typeof p.page === 'number' && p.page >= 0 && p.page === Math.floor(p.page) &&
+        [p.cx, p.cy, p.w, p.h].every(function (v) { return typeof v === 'number' && isFinite(v); }) &&
+        p.w > 0 && p.h > 0;
+    });
+  }
+  function docRound(v) { return Math.round(v * 10) / 10; }
+  // Порядок мест (по нему идут подписи роли в файле подписей): по странице, затем
+  // строками сверху вниз (одна строка — центры не дальше 10 pt по вертикали), в строке —
+  // справа налево (бланки на иврите). vx, vy — центр места, как страницу видно на
+  // экране (масштаб 1, начало сверху-слева). Возвращает места с id p1…pN без vx/vy.
+  function docOrderPlaces(list) {
+    var sorted = (list || []).slice().sort(function (a, b) { return (a.page - b.page) || (a.vy - b.vy); });
+    var out = [], row = [];
+    function flush() { row.sort(function (a, b) { return b.vx - a.vx; }); out = out.concat(row); row = []; }
+    sorted.forEach(function (p) {
+      if (row.length && (p.page !== row[0].page || p.vy - row[0].vy > 10)) flush();
+      row.push(p);
+    });
+    flush();
+    return out.map(function (p, i) {
+      return { id: 'p' + (i + 1), page: p.page, cx: docRound(p.cx), cy: docRound(p.cy),
+        w: docRound(p.w), h: docRound(p.h), type: 'sig', signer: p.signer };
+    });
+  }
 
   // подписи роли, лежащие картинками в САМОЙ записи (запись до переноса в файл или
   // то, что дописала старая версия приложения); метка и счётчик — не картинки
@@ -574,7 +639,7 @@ window.MetapelCalc = (function () {
       // архив расписок: приватный репозиторий GitHub (Contents API)
       sync: { enabled: false, repo: 'eliduc/metapel-data', token: '' },
       // авто-отправка табелей в Матав (EmailJS); ключи только на устройстве
-      emailjs: { serviceId: '', templateId: '', publicKey: '', recipient: '', testRecipient: '' },
+      emailjs: { serviceId: '', templateId: '', publicKey: '', recipient: '', testRecipient: '', docsRecipient: '' },
       types: {
         salary: {
           enabled: true, label: 'Зарплата',
@@ -1458,6 +1523,12 @@ window.MetapelCalc = (function () {
     docsOnly: docsOnly,
     tsPerPlace: tsPerPlace,
     DOC_MAX_PLACES: DOC_MAX_PLACES,
+    docPlacesOf: docPlacesOf,
+    docSlots: docSlots,
+    docProgress: docProgress,
+    docStatus: docStatus,
+    docValid: docValid,
+    docOrderPlaces: docOrderPlaces,
     timesheetGroupStatus: timesheetGroupStatus,
     timesheetMergeRecord: timesheetMergeRecord,
     timesheetsMerge: timesheetsMerge,

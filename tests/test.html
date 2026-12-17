@@ -880,6 +880,36 @@
     eq('timesheetsMerge(документ): поле claims не появляется', dm.hasOwnProperty('claims'), false);
     eq('timesheetsMerge(документ): удалённый здесь не возвращается', C.timesheetsMerge([], [DSIGNED('fam', 1, '2026-12-18')], ['doc-1'], null, null).list.length, 0);
 
+    // ---------- документы: места, статус, порядок (v6.16) ----------
+    eq('docPlacesOf: места Джамшида по порядку записи', C.docPlacesOf(DREC(), 'care').map(function (p) { return p.id; }), ['p1', 'p2']);
+    eq('docSlots: kind роли, страница, doc', C.docSlots(DREC()).map(function (s) { return s.kind + '@' + s.page + (s.doc ? '+' : ''); }),
+      ['care-day@0+', 'care-day@1+', 'family-week@1+']);
+    eq('docStatus: не подписан', C.docStatus(DREC()), 'waiting');
+    eq('docStatus: только Джамшид', C.docStatus(DREC({ caregiverSigned: true, caregiverSigsN: 2 })), 'waiting');
+    eq('docStatus: оба', C.docStatus(DREC({ caregiverSigned: true, caregiverSigsN: 2, familySigned: true, familySigsN: 1 })), 'full');
+    eq('docStatus: отослан', C.docStatus(DREC({ caregiverSigned: true, caregiverSigsN: 2, familySigned: true, familySigsN: 1, sentMarked: true })), 'sent');
+    eq('docStatus: «отослано» без всех подписей — ждёт подписей', C.docStatus(DREC({ caregiverSigned: true, caregiverSigsN: 2, sentMarked: true })), 'waiting');
+    eq('docStatus: только Григорий (мест Джамшида нет)', C.docStatus(DREC({ places: [DREC().places[2]], familySigned: true, familySigsN: 1 })), 'full');
+    eq('docStatus: без мест — ждёт', C.docStatus(DREC({ places: [] })), 'waiting');
+    eq('docProgress: по ролям', C.docProgress(DREC({ caregiverSigned: true, caregiverSigsN: 2 })), { care: { done: 2, need: 2 }, fam: { done: 0, need: 1 } });
+    eq('docProgress: счётчик без флага не считается', C.docProgress(DREC({ caregiverSigsN: 2 })).care.done, 0);
+    eq('docValid: годная запись', C.docValid(DREC()), true);
+    eq('docValid: без мест', C.docValid(DREC({ places: [] })), false);
+    eq('docValid: чужая роль', C.docValid(DREC({ places: [{ page: 0, cx: 1, cy: 1, w: 1, h: 1, type: 'sig', signer: 'x' }] })), false);
+    eq('docValid: дробная страница', C.docValid(DREC({ places: [{ page: 0.5, cx: 1, cy: 1, w: 1, h: 1, type: 'sig', signer: 'care' }] })), false);
+    eq('docValid: 21 место — много', C.docValid(DREC({ places: Array.apply(null, Array(21)).map(function () {
+      return { page: 0, cx: 1, cy: 1, w: 1, h: 1, type: 'sig', signer: 'care' }; }) })), false);
+    eq('docValid: не документ', C.docValid({ id: 'ts-1', places: DREC().places }), false);
+    eq('docOrderPlaces: страница → сверху вниз → в строке справа налево', C.docOrderPlaces([
+      { page: 1, vx: 100, vy: 50, cx: 1, cy: 1, w: 110, h: 35, signer: 'fam' },
+      { page: 0, vx: 100, vy: 500, cx: 2, cy: 2, w: 110, h: 35, signer: 'care' },
+      { page: 0, vx: 100, vy: 100, cx: 3, cy: 3, w: 110, h: 35, signer: 'care' },
+      { page: 0, vx: 400, vy: 105, cx: 4, cy: 4, w: 110, h: 35, signer: 'fam' }
+    ]).map(function (p) { return p.id + ':' + p.cx; }), ['p1:4', 'p2:3', 'p3:2', 'p4:1']);
+    eq('docOrderPlaces: поля места, без vx/vy, округление', C.docOrderPlaces([{ page: 0, vx: 1, vy: 1, cx: 10.04, cy: 20.06, w: 110, h: 35, signer: 'care' }])[0],
+      { id: 'p1', page: 0, cx: 10, cy: 20.1, w: 110, h: 35, type: 'sig', signer: 'care' });
+    eq('defaultSettings: e-mail для документов', C.defaultSettings().emailjs.docsRecipient, '');
+
     // ---------- вывод ----------
     var table = document.getElementById('results');
     var passed = 0;

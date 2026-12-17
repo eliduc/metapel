@@ -16,7 +16,7 @@
   // если понадобится снова заморозить прод, вернуть на `!(window.MetapelEnv &&
   // window.MetapelEnv.stage)`. Среды по-прежнему различает баннер STAGE и путь /stage/.
   var TS_STAGE_ONLY = false;
-  var APP_VERSION = '6.15 от 11.10.2026 (зарплата — переводом без подписи; считается только после ввода суммы от Матав)';
+  var APP_VERSION = '6.16 от 18.12.2026 (вкладка «Документы» — подписание любых документов)';
 
   // ---------- «сегодня» ----------
 
@@ -1148,6 +1148,8 @@
     // тексты ставим КАЖДЫЙ раз (иначе после группового предпросмотра одиночный
     // унаследовал бы «Сохранить оба бланка»)
     $('#ts-preview-save').textContent = opts.btnText || '✓ Сохранить подписанный табель';
+    var h2 = document.querySelector('#modal-ts-preview h2');
+    if (h2) h2.textContent = opts.titleText || '👁 Предпросмотр табеля';
     var hint = document.querySelector('#modal-ts-preview .hint');
     if (hint) hint.textContent = opts.hintText || 'Проверьте, что подписи встали по местам. Затем сохраните.';
     $('#modal-ts-preview').classList.add('open');

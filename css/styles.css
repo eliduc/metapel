@@ -133,7 +133,7 @@ nav {
   color: #fff;
 }
 
-#badge-due, #badge-timesheets {
+#badge-due, #badge-timesheets, #badge-docs {
   position: absolute;
   top: -10px;
   right: -4px;
@@ -784,3 +784,31 @@ body.modal-open #toast { top: 14px; bottom: auto; }
   .stepper { justify-content: space-between; }
   .stepper input { flex: 1; }
 }
+
+/* ---------- вкладка «Документы» (v6.16) ---------- */
+.ts-waiting { background: #fef3c7; color: var(--amber); }
+.doc-title-label { display: block; font-size: 17px; margin: 6px 0; }
+.doc-title-label input { display: block; width: 100%; box-sizing: border-box; font-size: 18px; padding: 8px 10px;
+  margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 8px; }
+.doc-stage-wrap { max-height: max(220px, calc(var(--modal-max, 92vh) - 340px)); overflow: auto; border: 1px solid #cbd5e1;
+  border-radius: 10px; background: #f1f5f9; margin: 8px 0; -webkit-overflow-scrolling: touch; }
+.doc-stage { position: relative; margin: 0 auto; }
+#doc-canvas { display: block; }
+.doc-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; touch-action: none; }
+.doc-place { position: absolute; box-sizing: border-box; border: 2px solid; border-radius: 4px; touch-action: none; }
+.doc-place.care { border-color: #1d4ed8; background: rgba(29, 78, 216, 0.10); }
+.doc-place.fam { border-color: #000; background: rgba(0, 0, 0, 0.08); }
+.doc-place.hint { border: 2px dashed #d97706; background: rgba(217, 119, 6, 0.10); }
+.doc-place .doc-who { position: absolute; left: 0; top: -22px; font-size: 13px; white-space: nowrap; background: #fff;
+  padding: 0 4px; border-radius: 4px; pointer-events: none; }
+.doc-place .doc-x { position: absolute; right: -13px; top: -13px; width: 26px; height: 26px; border-radius: 13px; border: none;
+  background: #dc2626; color: #fff; font-size: 16px; line-height: 26px; padding: 0; cursor: pointer; }
+.doc-place .doc-rs { position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; border-radius: 4px; background: #475569; }
+.doc-menu { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 6px; background: #fff;
+  border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
+.doc-menu .btn { min-height: 44px; font-size: 17px; padding: 6px 12px; white-space: nowrap; }
+.doc-pager { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 17px; }
+.doc-pager .btn { width: auto; min-height: 44px; padding: 6px 18px; font-size: 18px; }
+.doc-count { font-size: 16px; color: var(--muted); text-align: center; margin: 4px 0; }
+.doc-frag { display: block; max-width: 100%; margin: 8px auto 0; border: 1px solid #cbd5e1; border-radius: 6px; }
+.doc-preview-page { display: block; width: 100%; height: auto; margin-top: 8px; }

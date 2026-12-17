@@ -910,6 +910,26 @@
       { id: 'p1', page: 0, cx: 10, cy: 20.1, w: 110, h: 35, type: 'sig', signer: 'care' });
     eq('defaultSettings: e-mail для документов', C.defaultSettings().emailjs.docsRecipient, '');
 
+    // ---------- документы: геометрия и подсказки модуля подписи (v6.16) ----------
+    eq('placeRect: без поворота', TSG.placeRect(100, 200, 80, 30, 0), { x: 60, y: 185, rotate: 0 });
+    eq('placeRect: 90°', TSG.placeRect(100, 200, 80, 30, 90), { x: 115, y: 160, rotate: 90 });
+    eq('placeRect: 180°', TSG.placeRect(100, 200, 80, 30, 180), { x: 140, y: 215, rotate: 180 });
+    eq('placeRect: 270°', TSG.placeRect(100, 200, 80, 30, 270), { x: 85, y: 240, rotate: 270 });
+    var fs1 = TSG.fitSize(120, 40, 80, 30);
+    eq('fitSize: подпись вписана с пропорциями', [Math.round(fs1.w * 10) / 10, Math.round(fs1.h * 10) / 10], [80, 26.7]);
+    var pp = TSG.photoPage(3000, 4000);
+    eq('photoPage: книжное фото — книжная A4 с полями', [pp.pw, Math.round(pp.x), Math.round(pp.y), Math.round(pp.w)], [595.28, 20, 51, 555]);
+    var pl = TSG.photoPage(4000, 3000);
+    eq('photoPage: альбомное фото — альбомная A4', [pl.pw, Math.round(pl.x), Math.round(pl.y)], [841.89, 51, 20]);
+    eq('signHintMatch: иврит / английский / русский / не подпись',
+      [TSG.signHintMatch('חתימת העובד'), TSG.signHintMatch('Signature of employer'), TSG.signHintMatch('Подпись'), TSG.signHintMatch('תאריך')],
+      [true, true, true, false]);
+    eq('hintPlace: иврит — слева от надписи', TSG.hintPlace({ str: 'חתימה', x: 400, y: 300, width: 30, height: 12 }, [0, 0, 595, 842]),
+      { cx: 339, cy: 304, w: 110, h: 35 });
+    eq('hintPlace: латиница — справа', TSG.hintPlace({ str: 'Signature:', x: 50, y: 100, width: 60, height: 12 }, [0, 0, 595, 842]),
+      { cx: 171, cy: 104, w: 110, h: 35 });
+    eq('hintPlace: не выходит за край страницы', TSG.hintPlace({ str: 'Signature', x: 550, y: 100, width: 40, height: 12 }, [0, 0, 595, 842]).cx, 540);
+
     // ---------- вывод ----------
     var table = document.getElementById('results');
     var passed = 0;

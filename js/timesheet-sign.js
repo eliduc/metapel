@@ -427,6 +427,43 @@ window.MetapelTimesheet = (function () {
     });
   }
 
+  // ---------- документы (вкладка «Документы», v6.16) ----------
+
+  // Прямоугольник картинки места на странице с поворотом rot (/Rotate страницы: 0, 90,
+  // 180, 270). w×h — размер, как место видно на экране; (cx, cy) — центр в координатах
+  // страницы. pdf-lib рисует картинку от угла (x, y), повёрнутую на rotate против
+  // часовой; страница на экране повёрнута на rot по часовой — подпись стоит прямо.
+  function placeRect(cx, cy, w, h, rot) {
+    var r = ((rot || 0) % 360 + 360) % 360, a = r * Math.PI / 180;
+    var c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a));
+    return { x: cx - (w / 2 * c - h / 2 * s), y: cy - (w / 2 * s + h / 2 * c), rotate: r };
+  }
+  // вписать картинку iw×ih в рамку w×h с сохранением пропорций
+  function fitSize(iw, ih, w, h) {
+    var k = Math.min(w / iw, h / ih);
+    return { w: iw * k, h: ih * k };
+  }
+  // лист A4 под фото: книжный или альбомный по фото; фото вписано с полями 20 pt
+  function photoPage(iw, ih) {
+    var land = iw > ih, pw = land ? 841.89 : 595.28, ph = land ? 595.28 : 841.89, m = 20;
+    var f = fitSize(iw, ih, pw - 2 * m, ph - 2 * m);
+    return { pw: pw, ph: ph, x: (pw - f.w) / 2, y: (ph - f.h) / 2, w: f.w, h: f.h };
+  }
+  var HINT_RE = /חתימ|signature|подпис/i;
+  function signHintMatch(str) { return HINT_RE.test(String(str || '')); }
+  // Место-подсказка у надписи «подпись»: у ивритской надписи — слева (в бланках на
+  // иврите строка подписи левее надписи), у остальных — справа. item — { str, x, y,
+  // width, height } в координатах страницы; view — [x0, y0, x1, y1] границы страницы.
+  var HINT_W = 110, HINT_H = 35;
+  function hintPlace(item, view) {
+    var rtl = /[֐-׿]/.test(item.str);
+    var cx = rtl ? item.x - 6 - HINT_W / 2 : item.x + item.width + 6 + HINT_W / 2;
+    var cy = item.y + (item.height || 10) / 3;
+    cx = Math.max(view[0] + HINT_W / 2, Math.min(view[2] - HINT_W / 2, cx));
+    cy = Math.max(view[1] + HINT_H / 2, Math.min(view[3] - HINT_H / 2, cy));
+    return { cx: cx, cy: cy, w: HINT_W, h: HINT_H };
+  }
+
   return {
     // уровень API модуля: app.js проверяет его и отказывается подписывать со старой
     // копией из кэша (2 = Claims с местами метапелет по дням и полем slot.day;
@@ -441,6 +478,11 @@ window.MetapelTimesheet = (function () {
     stampMulti: stampMulti,
     render: render,
     computeSlots: computeSlots, // экспортируется для модульных тестов (чистая функция)
+    placeRect: placeRect,
+    fitSize: fitSize,
+    photoPage: photoPage,
+    signHintMatch: signHintMatch,
+    hintPlace: hintPlace,
     u8FromDataUrl: u8FromDataUrl,
     bytesToDataUrl: bytesToDataUrl
   };

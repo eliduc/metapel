@@ -281,10 +281,11 @@ window.MetapelDocs = (function () {
         (p.signer ? '<button class="doc-x" type="button" aria-label="Убрать">×</button><span class="doc-rs"></span>' : '');
       ov.appendChild(f);
     });
-    var c = 0, g = 0;
-    o.places.forEach(function (p) { if (p.signer === 'care') c++; if (p.signer === 'fam') g++; });
-    document.getElementById('doc-count').textContent = c + g
-      ? 'Мест подписи: ' + (c + g) + ' (Джамшид ' + c + ', Григорий ' + g + ')' : 'Мест подписи пока нет';
+    var c = 0, g = 0, h = 0;
+    o.places.forEach(function (p) { if (p.signer === 'care') c++; else if (p.signer === 'fam') g++; else h++; });
+    document.getElementById('doc-count').textContent = (c + g
+      ? 'Мест подписи: ' + (c + g) + ' (Джамшид ' + c + ', Григорий ' + g + ')' : 'Мест подписи пока нет') +
+      (h ? ' · подсказок: ' + h + ' (оранжевые рамки — коснитесь, чтобы выбрать, чья подпись)' : '');
   }
   // точка касания в CSS-пикселях страницы: приложение увеличивает интерфейс через
   // zoom (app.js applyScale), а clientX и getBoundingClientRect — в увеличенных пикселях
@@ -345,9 +346,16 @@ window.MetapelDocs = (function () {
     item('✍ Подпись Григория', 'btn-give-gift', function () { setPlace(x, y, hintId, 'fam'); });
     item(hintId ? 'Убрать подсказку' : 'Отмена', 'btn-light', function () { if (hintId) removePlace(hintId); });
     menu.style.display = 'flex';
-    var st = document.getElementById('doc-stage');
-    menu.style.left = Math.max(0, Math.min(st.clientWidth - menu.offsetWidth, x - menu.offsetWidth / 2)) + 'px';
-    menu.style.top = Math.max(0, Math.min(st.clientHeight - menu.offsetHeight, y + 12)) + 'px';
+    // меню — в видимой части прокручиваемой страницы: под касанием, а у нижнего края — над ним
+    var st = document.getElementById('doc-stage'), wrap = document.getElementById('doc-stage-wrap');
+    var mw = menu.offsetWidth, mh = menu.offsetHeight;
+    var visL = wrap.scrollLeft, visR = wrap.scrollLeft + wrap.clientWidth;
+    var visT = wrap.scrollTop, visB = wrap.scrollTop + wrap.clientHeight;
+    var left = Math.max(visL, Math.min(visR - mw, x - mw / 2));
+    var top = y + 12 + mh > visB ? y - 12 - mh : y + 12;
+    top = Math.max(visT, Math.min(visB - mh, top));
+    menu.style.left = Math.max(0, Math.min(st.clientWidth - mw, left)) + 'px';
+    menu.style.top = Math.max(0, Math.min(st.clientHeight - mh, top)) + 'px';
   }
   function hideMenu() {
     var m = document.getElementById('doc-menu');

@@ -171,6 +171,20 @@ window.MetapelCalc = (function () {
   // одинаковые ли наборы подписей роли (дата не в счёт)
   function timesheetSigsRoleSame(a, b) { return tsRoleKey(a) === tsRoleKey(b); }
 
+  // ---------- документы (вкладка «Документы», v6.16) ----------
+  // Документ — запись архива табелей с kind: 'doc' и БЕЗ месяца
+  // (docs/specs/2026-12-17-documents-signing-design.md). Подписи документа — «по
+  // местам», как у бланка Claims: своя картинка на каждое место.
+  var DOC_MAX_PLACES = 20;
+  function isDoc(t) { return !!(t && t.kind === 'doc'); }
+  function tsOnly(list) { return (list || []).filter(function (t) { return t && !isDoc(t); }); }
+  // id = 'doc-<миллисекунды>': обратная строковая сортировка — новые сверху
+  function docsOnly(list) {
+    return (list || []).filter(isDoc).sort(function (a, b) { return String(a.id) < String(b.id) ? 1 : -1; });
+  }
+  // подписи «по местам» (своя картинка на каждое место): бланк Claims и документ
+  function tsPerPlace(rec) { return !!(rec && (rec.claims === true || rec.kind === 'doc')); }
+
   // подписи роли, лежащие картинками в САМОЙ записи (запись до переноса в файл или
   // то, что дописала старая версия приложения); метка и счётчик — не картинки
   function timesheetRecordRole(rec, role) {
@@ -205,7 +219,7 @@ window.MetapelCalc = (function () {
   // могла дописать только старая версия ПОСЛЕ переноса — она новее файла, у ещё не
   // перенесённой новее файл (её копия устарела). true — действует набор записи.
   function tsRecordWins(rec, inRec, inFile) {
-    if (rec && rec.claims === true && !!inRec.sigs !== !!inFile.sigs) return !!inRec.sigs;
+    if (tsPerPlace(rec) && !!inRec.sigs !== !!inFile.sigs) return !!inRec.sigs;
     if (inRec.date && inFile.date && inRec.date !== inFile.date) return inRec.date > inFile.date;
     return !!(rec && rec.sigsArchived);
   }
@@ -344,11 +358,11 @@ window.MetapelCalc = (function () {
   // подпись этого бланка: роль снова просят расписаться.
   function timesheetCareDone(rec) {
     return !!(rec && rec.caregiverSigned &&
-      (rec.claims !== true || timesheetSigsCount(rec, 'care') > 0));
+      (!tsPerPlace(rec) || timesheetSigsCount(rec, 'care') > 0));
   }
   function timesheetFamilyDone(rec) {
     return !!(rec && rec.familySigned &&
-      (rec.claims !== true || timesheetSigsCount(rec, 'fam') > 0));
+      (!tsPerPlace(rec) || timesheetSigsCount(rec, 'fam') > 0));
   }
 
   // «отослано» перекрывает остальное (защитно: отмеченное отосланным — отослано), КРОМЕ
@@ -396,8 +410,9 @@ window.MetapelCalc = (function () {
   function tsSetOrDrop(o, k, v) { if (v === undefined) delete o[k]; else o[k] = tsCopy(v); }
   function timesheetMergeRecord(l, c) {
     var out = tsCopy(l);
-    var claims = l.claims === true || c.claims === true;
-    if (claims) out.claims = true;
+    // правило «по местам» — у Claims и у документа; отметку claims ставит только Claims
+    var claims = tsPerPlace(l) || tsPerPlace(c);
+    if (l.claims === true || c.claims === true) out.claims = true;
     var adopted = false;
     TS_ROLES.forEach(function (role) {
       if (tsRoleSigned(l, role, claims) || !tsRoleSigned(c, role, claims)) return;
@@ -509,7 +524,7 @@ window.MetapelCalc = (function () {
   // месяца в стабильном порядке загрузки: id = 'ts-<миллисекунды>', поэтому
   // строковая сортировка совпадает с хронологической.
   function timesheetsOfMonth(list, month) {
-    return (list || []).filter(function (t) { return t && t.month === month; })
+    return (list || []).filter(function (t) { return t && !isDoc(t) && t.month === month; })
       .sort(function (a, b) { return String(a.id) < String(b.id) ? -1 : 1; });
   }
 
@@ -1438,6 +1453,11 @@ window.MetapelCalc = (function () {
     timesheetSigsFromFile: timesheetSigsFromFile,
     timesheetSigsMissing: timesheetSigsMissing,
     timesheetsOfMonth: timesheetsOfMonth,
+    isDoc: isDoc,
+    tsOnly: tsOnly,
+    docsOnly: docsOnly,
+    tsPerPlace: tsPerPlace,
+    DOC_MAX_PLACES: DOC_MAX_PLACES,
     timesheetGroupStatus: timesheetGroupStatus,
     timesheetMergeRecord: timesheetMergeRecord,
     timesheetsMerge: timesheetsMerge,

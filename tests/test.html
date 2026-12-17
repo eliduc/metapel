@@ -845,6 +845,41 @@
     eq('localSupersedesCloud: облачный табель, которого здесь нет и не удаляли, — конфликт',
       Sync.localSupersedesCloud({ log: {}, extras: [], returns: [], timesheets: [{ id: 'x' }] }, {}, [], [], [], []), false);
 
+    // ---------- документы: отделение от табелей (v6.16) ----------
+    function DREC(extra) {
+      var r = { id: 'doc-1', kind: 'doc', title: 'Тест', places: [
+        { id: 'p1', page: 0, cx: 100, cy: 200, w: 110, h: 35, type: 'sig', signer: 'care' },
+        { id: 'p2', page: 1, cx: 300, cy: 100, w: 110, h: 35, type: 'sig', signer: 'care' },
+        { id: 'p3', page: 1, cx: 300, cy: 50, w: 110, h: 35, type: 'sig', signer: 'fam' }],
+        caregiverSigned: false, familySigned: false, sentMarked: false };
+      for (var k in (extra || {})) r[k] = extra[k];
+      return r;
+    }
+    // запись после сохранения подписи роли (как пишет tsCommitSigned: метка, заглушки, счётчик)
+    function DSIGNED(role, n, date) {
+      var eff = { care: null, fam: null, prev: [] }, sigs = [];
+      for (var i = 0; i < n; i++) sigs.push('data:image/png;base64,' + role + i);
+      eff[role] = { sig: sigs[0], sigs: sigs, date: date };
+      var p = C.timesheetSigsLight(eff, true);
+      p[role === 'care' ? 'caregiverSigned' : 'familySigned'] = true;
+      p[role === 'care' ? 'caregiverSignedDate' : 'familySignedDate'] = date;
+      return DREC(p);
+    }
+    var TSD = [{ id: 'ts-1', month: '2026-12' }, DREC(), { id: 'ts-2', month: '2026-12', claims: true }];
+    eq('tsOnly: документ не попадает в табели', C.tsOnly(TSD).map(function (t) { return t.id; }), ['ts-1', 'ts-2']);
+    eq('docsOnly: только документы', C.docsOnly(TSD).map(function (t) { return t.id; }), ['doc-1']);
+    eq('docsOnly: новые сверху', C.docsOnly([{ id: 'doc-100', kind: 'doc' }, { id: 'doc-200', kind: 'doc' }]).map(function (t) { return t.id; }), ['doc-200', 'doc-100']);
+    eq('isDoc', [C.isDoc(DREC()), C.isDoc({ id: 'ts-1' }), C.isDoc(null)], [true, false, false]);
+    eq('timesheetsOfMonth: месяц undefined не собирает документы', C.timesheetsOfMonth(TSD, undefined).length, 0);
+    eq('timesheetsOfMonth: документы не мешают месяцу', C.timesheetsOfMonth(TSD, '2026-12').map(function (t) { return t.id; }), ['ts-1', 'ts-2']);
+    eq('tsPerPlace: документ / Claims / обычный', [C.tsPerPlace(DREC()), C.tsPerPlace({ claims: true }), C.tsPerPlace({ claims: false })], [true, true, false]);
+    eq('timesheetCareDone: документ — только с подписями по местам', C.timesheetCareDone(DREC({ caregiverSigned: true })), false);
+    eq('timesheetCareDone: документ с подписями по местам', C.timesheetCareDone(DSIGNED('care', 2, '2026-12-18')), true);
+    var dm = C.timesheetsMerge([DSIGNED('care', 2, '2026-12-18')], [DSIGNED('fam', 1, '2026-12-18')], [], null, null).list[0];
+    eq('timesheetsMerge(документ): роль с другого устройства взята целиком', [dm.caregiverSigsN, dm.familySigsN, dm.familySigned], [2, 1, true]);
+    eq('timesheetsMerge(документ): поле claims не появляется', dm.hasOwnProperty('claims'), false);
+    eq('timesheetsMerge(документ): удалённый здесь не возвращается', C.timesheetsMerge([], [DSIGNED('fam', 1, '2026-12-18')], ['doc-1'], null, null).list.length, 0);
+
     // ---------- вывод ----------
     var table = document.getElementById('results');
     var passed = 0;

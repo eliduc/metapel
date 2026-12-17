@@ -16,7 +16,7 @@
   // если понадобится снова заморозить прод, вернуть на `!(window.MetapelEnv &&
   // window.MetapelEnv.stage)`. Среды по-прежнему различает баннер STAGE и путь /stage/.
   var TS_STAGE_ONLY = false;
-  var APP_VERSION = '6.15 от 11.10.2026 (зарплата — переводом без подписи; считается только после ввода суммы от Матав)';
+  var APP_VERSION = '6.16 от 17.12.2026 (вкладка «Документы» — подписание любых документов)';
 
   // ---------- «сегодня» ----------
 
@@ -306,6 +306,7 @@
     else if (activeTab === 'history') renderHistory(content);
     else if (activeTab === 'advance') renderAdvance(content);
     else if (activeTab === 'timesheets') renderTimesheets(content);
+    else if (activeTab === 'docs') { if (window.MetapelDocs) window.MetapelDocs.render(content); }
     else if (activeTab === 'settings') renderSettings(content);
     maybeNotify(occ);
   }
@@ -339,14 +340,23 @@
     // бейдж табелей: МЕСЯЦЫ, готовые к отправке (все бланки месяца полностью
     // подписаны, не все отосланы) — а не бланки: у пары, где один бланк ещё не
     // подписан, отправлять нечего
+    // документы (вкладка «Документы») — не табели: свой бейдж
+    var tsList = typeof C.tsOnly === 'function' ? C.tsOnly(timesheets) : timesheets;
     var tsCount = 0, tsSeen = {};
-    timesheets.forEach(function (t) {
+    tsList.forEach(function (t) {
       if (tsSeen[t.month]) return;
       tsSeen[t.month] = true;
-      if (C.timesheetGroupStatus(C.timesheetsOfMonth(timesheets, t.month)) === 'full') tsCount++;
+      if (C.timesheetGroupStatus(C.timesheetsOfMonth(tsList, t.month)) === 'full') tsCount++;
     });
     var badgeT = $('#badge-timesheets');
     if (badgeT) { badgeT.textContent = tsCount; badgeT.style.display = tsCount ? '' : 'none'; }
+    // бейдж документов: сколько ждут подписей
+    var badgeD = $('#badge-docs');
+    if (badgeD) {
+      var dn = typeof C.docsOnly === 'function'
+        ? C.docsOnly(timesheets).filter(function (d) { return C.docStatus(d) === 'waiting'; }).length : 0;
+      badgeD.textContent = dn; badgeD.style.display = dn ? '' : 'none';
+    }
     document.querySelectorAll('.tab').forEach(function (b) {
       b.classList.toggle('active', b.dataset.tab === activeTab);
     });
@@ -791,7 +801,10 @@
       typeof Y.readTimesheetFile === 'function' && typeof Y.rememberSynced === 'function';
   }
 
-  function tsName(t) { return String((t && (t.fileName || t.id)) || ''); }
+  function tsName(t) {
+    if (t && t.kind === 'doc') return String(t.title || t.fileName || t.id || '');
+    return String((t && (t.fileName || t.id)) || '');
+  }
 
   // Картинки подписей лежат в файле архива timesheets/<id>-sigs.json (в записи —
   // только метки и счётчики, см. calc.js) и читаются по требованию: перед
@@ -855,8 +868,9 @@
     var btnUp = el('button', 'btn btn-upload', '⬆ Загрузить табель (PDF)');
     btnUp.addEventListener('click', function () { $('#ts-file-input').click(); });
     content.appendChild(btnUp);
+    var list = C.tsOnly(timesheets); // документы — на своей вкладке
 
-    if (!timesheets.length) {
+    if (!list.length) {
       content.appendChild(el('div', 'empty', 'Табелей пока нет. Загрузите присланный Матав PDF.'));
       return;
     }
@@ -865,11 +879,11 @@
     // в одну карточку: каждый подписант расписывается ОДИН раз (подпись встаёт
     // в оба бланка), отправка — одним письмом с двумя PDF.
     var months = [], seen = {};
-    timesheets.slice().sort(function (a, b) { return a.month < b.month ? 1 : -1; }).forEach(function (t) {
+    list.slice().sort(function (a, b) { return a.month < b.month ? 1 : -1; }).forEach(function (t) {
       if (!seen[t.month]) { seen[t.month] = true; months.push(t.month); }
     });
     months.forEach(function (month) {
-      var mates = C.timesheetsOfMonth(timesheets, month);
+      var mates = C.timesheetsOfMonth(list, month);
       content.appendChild(mates.length > 1 ? tsGroupCard(month, mates) : tsSingleCard(mates[0]));
     });
   }
@@ -1134,16 +1148,25 @@
     // тексты ставим КАЖДЫЙ раз (иначе после группового предпросмотра одиночный
     // унаследовал бы «Сохранить оба бланка»)
     $('#ts-preview-save').textContent = opts.btnText || '✓ Сохранить подписанный табель';
+    var h2 = document.querySelector('#modal-ts-preview h2');
+    if (h2) h2.textContent = opts.titleText || '👁 Предпросмотр табеля';
     var hint = document.querySelector('#modal-ts-preview .hint');
     if (hint) hint.textContent = opts.hintText || 'Проверьте, что подписи встали по местам. Затем сохраните.';
     $('#modal-ts-preview').classList.add('open');
     updateScrollLock();
     var wrap = document.querySelector('#modal-ts-preview .ts-preview-wrap');
     if (wrap) wrap.scrollTop = 0;
-    window.MetapelTimesheet.render(signedU8, $('#ts-preview-canvas'), 1.5).then(function () {
+    // страницы прошлого многостраничного предпросмотра (документ) — убрать
+    Array.prototype.slice.call(document.querySelectorAll('#modal-ts-preview .doc-preview-page'))
+      .forEach(function (c) { c.parentNode.removeChild(c); });
+    var cv0 = $('#ts-preview-canvas');
+    cv0.style.width = ''; cv0.style.height = '';
+    // opts.renderFn — своя отрисовка (документ: все страницы, см. js/docs.js)
+    var drawn = opts.renderFn ? opts.renderFn(signedU8, cv0) : window.MetapelTimesheet.render(signedU8, cv0, 1.5);
+    drawn.then(function () {
+      if (opts.renderFn) return;
       // на невысоком экране бланк не помещается — показываем таблицу с подписями, а не шапку
-      var cv = $('#ts-preview-canvas');
-      if (wrap && cv && cv.clientHeight > wrap.clientHeight + 20) wrap.scrollTop = Math.round(cv.clientHeight * 0.2);
+      if (wrap && cv0.clientHeight > wrap.clientHeight + 20) wrap.scrollTop = Math.round(cv0.clientHeight * 0.2);
     }).catch(function (e) { appAlert('Предпросмотр не отрисовался: ' + errText(e)); });
   }
 
@@ -1206,7 +1229,8 @@
         if (!f) throw new Error('бланк «' + (jobs[i].t.fileName || jobs[i].t.id) + '» удалён — подписание отменено');
         jobs[i].t = f;
       }
-      return tsAdoptCloudSigs(C.timesheetsOfMonth(timesheets, month));
+      // документ (month == null) — только его собственная запись
+      return tsAdoptCloudSigs(month ? C.timesheetsOfMonth(timesheets, month) : jobs.map(function (j) { return j.t; }));
     });
   }
 
@@ -1334,7 +1358,9 @@
     jobs.forEach(function (j) {
       var p = C.timesheetSigsFromFile(j.t, j.sigs.data);
       if (!p) return;
-      p.claims = j.claims; // как при сохранении подписи: правило «по местам» — по бланку
+      // как при сохранении подписи: правило «по местам» — по бланку; документ «по
+      // местам» по kind, отметка Claims ему не нужна
+      if (j.t.kind !== 'doc') p.claims = j.claims;
       var before = JSON.parse(JSON.stringify(j.t)), after = JSON.parse(JSON.stringify(j.t));
       before.claims = j.claims;
       for (var k in p) if (p.hasOwnProperty(k)) after[k] = p[k];
@@ -1631,7 +1657,7 @@
           });
         }).then(function () {
           var patch = C.timesheetSigsLight(eff, job.claims);
-          patch.claims = job.claims;
+          if (cur.kind !== 'doc') patch.claims = job.claims;
           if (role === 'care') { patch.caregiverSigned = true; patch.caregiverSignedDate = today(); }
           else { patch.familySigned = true; patch.familySignedDate = today(); }
           // подпись другой роли есть в архиве, а запись её не числит (запись того
@@ -1833,7 +1859,7 @@
   }
   function tsUploadData(fileName, dataUrl, done) {
     var fileHash = C.hashString(dataUrl.slice(dataUrl.indexOf(',') + 1));
-    var dup = timesheets.filter(function (t) { return t.fileHash === fileHash; })[0];
+    var dup = C.tsOnly(timesheets).filter(function (t) { return t.fileHash === fileHash; })[0];
     if (dup) {
       done();
       appAlert('Этот бланк уже загружен — табель ' + tsMonthSlash(dup.month) + ' («' + tsName(dup) + '»). Повторно загружать не нужно.');
@@ -1974,7 +2000,8 @@
   // с облаком понимает, ТА ЛИ версия подписей отослана (calc.js timesheetsMerge).
   function tsSentPatch(t, fileKey) {
     var p = { sentMarked: true, sentDate: today(),
-      sentKey: fileKey || (typeof C.timesheetRecordKey === 'function' ? C.timesheetRecordKey(t, t.claims === true) : t.sigKey) || undefined };
+      sentKey: fileKey || (typeof C.timesheetRecordKey === 'function'
+        ? C.timesheetRecordKey(t, typeof C.tsPerPlace === 'function' ? C.tsPerPlace(t) : t.claims === true) : t.sigKey) || undefined };
     // отпечаток записи — по отосланному файлу: перед отправкой он сверен с подписями
     // бланка, а запись после пересборки / отметки по архиву могла его не знать
     if (fileKey) p.sigKey = fileKey;
@@ -3205,7 +3232,9 @@
         { path: 'emailjs.recipient', label: 'E-mail Матав (получатель, можно несколько)', type: 'text',
           placeholder: 'mail1@matav.co.il, mail2@matav.co.il' },
         { path: 'emailjs.testRecipient', label: 'Тестовый получатель («Тестовая отправка» шлёт только сюда)', type: 'text',
-          placeholder: 'свой@адрес' }
+          placeholder: 'свой@адрес' },
+        { path: 'emailjs.docsRecipient', label: 'E-mail для документов (кнопка «Прислать мне на почту»)', type: 'text',
+          placeholder: 'пусто — на тестового получателя' }
       ] },
       { section: 'Зарплата', enable: 'types.salary.enabled', fields: [
         { path: 'types.salary.net', label: 'Нетто в месяц, ₪', type: 'number' },
@@ -3919,6 +3948,26 @@
     render();
     runSync(); // дослать расписки, не отправленные в прошлый раз
   }
+
+  // Общие части подписания и интерфейса для вкладки «Документы» (js/docs.js). Список
+  // явный — граница между файлами: docs.js пользуется только этим.
+  window.MetapelAppKit = {
+    settings: function () { return settings; },
+    timesheets: function () { return timesheets; },
+    today: today, $: $, el: el, esc: esc,
+    appAlert: appAlert, appConfirm: appConfirm, showToast: showToast,
+    reloadData: reloadData, render: render, runSync: runSync, updateScrollLock: updateScrollLock,
+    errText: errText, openFingerSign: openFingerSign, tsSignSeries: tsSignSeries, tsShowPreview: tsShowPreview,
+    tsSetLive: tsSetLive, tsClearLive: tsClearLive, tsLivePending: tsLivePending,
+    tsBusy: tsBusy, tsSetBusy: tsSetBusy, tsReadSigs: tsReadSigs, tsCheckSigs: tsCheckSigs,
+    tsSignItem: tsSignItem, tsBuildSigned: tsBuildSigned, tsSaveSignedGroup: tsSaveSignedGroup,
+    tsFreshen: tsFreshen, tsRefreshSigs: tsRefreshSigs, tsHealFromSigs: tsHealFromSigs,
+    tsModulesFresh: tsModulesFresh, TS_STALE: TS_STALE, tsSignErrorText: tsSignErrorText,
+    tsInkColor: tsInkColor, tsSentPatch: tsSentPatch, tsShrinkIfBig: tsShrinkIfBig, tsLoadEmailJS: tsLoadEmailJS,
+    tsParseRecipients: tsParseRecipients, tsIsEmail: tsIsEmail, tsSendBusy: tsSendBusy,
+    setSendingUntil: function (t) { tsSendingUntil = t; },
+    tsSyncedNow: tsSyncedNow, tsNotSyncedText: tsNotSyncedText, findTimesheet: findTimesheet, tsName: tsName
+  };
 
   document.addEventListener('DOMContentLoaded', init);
 })();

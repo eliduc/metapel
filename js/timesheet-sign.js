@@ -364,12 +364,24 @@ window.MetapelTimesheet = (function () {
 
   // Штампует РАЗНЫЕ подписи по слотам (режим «по одному месту»).
   // pairs: [{slot, sigDataUrl}]. Одинаковые подписи переиспользуют один embedPng.
+  // Место документа (slot.doc): своя страница slot.page, поворот этой страницы,
+  // подпись вписана в рамку с сохранением пропорций (по центру рамки).
+  function drawDocPlace(pages, s, img) {
+    var pg = pages[s.page || 0];
+    if (!pg) throw new Error('в документе нет страницы ' + ((s.page || 0) + 1));
+    var rot = (pg.getRotation() && pg.getRotation().angle) || 0;
+    var f = fitSize(img.width, img.height, s.w, s.h);
+    var r = placeRect(s.cx, s.cy, f.w, f.h, rot);
+    pg.drawImage(img, { x: r.x, y: r.y, width: f.w, height: f.h, rotate: window.PDFLib.degrees(r.rotate) });
+  }
+
   function stampMulti(baseU8, pairs, opts) {
     opts = opts || {};
     return ensureLibs().then(function () {
       return window.PDFLib.PDFDocument.load(baseU8);
     }).then(function (pdf) {
-      var page = pdf.getPages()[0];
+      var pages = pdf.getPages();
+      var page = pages[0];
       var cache = {};
       var chain = Promise.resolve();
       pairs.forEach(function (p) {
@@ -378,6 +390,7 @@ window.MetapelTimesheet = (function () {
             : pdf.embedPng(p.sigDataUrl).then(function (im) { cache[p.sigDataUrl] = im; return im; });
           return pe.then(function (img) {
             var s = p.slot;
+            if (s.doc) { drawDocPlace(pages, s, img); return; }
             page.drawImage(img, { x: s.cx - s.w / 2, y: s.cy - s.h / 2, width: s.w, height: s.h });
           });
         });
@@ -463,12 +476,86 @@ window.MetapelTimesheet = (function () {
     cy = Math.max(view[1] + HINT_H / 2, Math.min(view[3] - HINT_H / 2, cy));
     return { cx: cx, cy: cy, w: HINT_W, h: HINT_H };
   }
+  // документ pdf.js для постраничного показа (разметка, фрагменты, предпросмотр);
+  // pdf.js получает КОПИЮ байт (иначе байты «опустеют», см. render)
+  function loadDoc(pdfU8) {
+    return ensureLibs().then(function () {
+      return window.pdfjsLib.getDocument({ data: pdfU8.slice(0), isEvalSupported: false }).promise;
+    });
+  }
+  // Рисует страницу pageIndex (с 0) в canvas шириной cssWidth CSS-пикселей (чётко на
+  // плотных экранах). Возвращает viewport в CSS-пикселях — им пересчитываются точки
+  // экрана ↔ координаты страницы (convertToPdfPoint / convertToViewportPoint), с учётом
+  // поворота. null — отрисовку перебила более новая в тот же canvas.
+  function renderDocPage(doc, pageIndex, canvas, cssWidth) {
+    var gen = canvas.__tsRenderGen = (canvas.__tsRenderGen || 0) + 1;
+    if (canvas.__tsRenderTask) {
+      try { canvas.__tsRenderTask.cancel(); } catch (e) { /* уже завершена */ }
+      canvas.__tsRenderTask = null;
+    }
+    return doc.getPage(pageIndex + 1).then(function (page) {
+      if (gen !== canvas.__tsRenderGen) return null;
+      var base = page.getViewport({ scale: 1 });
+      var vp = page.getViewport({ scale: cssWidth / base.width });
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var vpPx = page.getViewport({ scale: vp.scale * dpr });
+      canvas.width = Math.round(vpPx.width); canvas.height = Math.round(vpPx.height);
+      canvas.style.width = vp.width + 'px'; canvas.style.height = vp.height + 'px';
+      var task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vpPx });
+      canvas.__tsRenderTask = task;
+      return task.promise.then(function () {
+        if (canvas.__tsRenderTask === task) canvas.__tsRenderTask = null;
+        return gen === canvas.__tsRenderGen ? vp : null;
+      }, function (e) {
+        if (canvas.__tsRenderTask === task) canvas.__tsRenderTask = null;
+        if (e && (e.name === 'RenderingCancelledException' || /cancel/i.test(e.message || ''))) return null;
+        throw e;
+      });
+    });
+  }
+  // подсказки мест по текстовому слою: [{ page, cx, cy, w, h }] (не больше 20)
+  function findSignHints(doc) {
+    var out = [], chain = Promise.resolve();
+    for (var i = 0; i < doc.numPages; i++) {
+      (function (pi) {
+        chain = chain.then(function () { return doc.getPage(pi + 1); }).then(function (page) {
+          return page.getTextContent().then(function (tc) {
+            tc.items.forEach(function (it) {
+              if (!it || !signHintMatch(it.str)) return;
+              var h = hintPlace({ str: it.str, x: it.transform[4], y: it.transform[5], width: it.width || 0,
+                height: it.height || Math.abs(it.transform[3]) || 10 }, page.view);
+              h.page = pi;
+              out.push(h);
+            });
+          });
+        });
+      })(i);
+    }
+    return chain.then(function () { return out.slice(0, 20); });
+  }
+  // фото (байты JPEG или PNG) → одностраничный PDF A4 (фото вписано с полями)
+  function imageToPdf(imgU8, mime) {
+    return ensureLibs().then(function () {
+      return window.PDFLib.PDFDocument.create();
+    }).then(function (pdf) {
+      var emb = /png/i.test(mime || '') ? pdf.embedPng(imgU8) : pdf.embedJpg(imgU8);
+      return emb.then(function (img) {
+        var g = photoPage(img.width, img.height);
+        var page = pdf.addPage([g.pw, g.ph]);
+        page.drawImage(img, { x: g.x, y: g.y, width: g.w, height: g.h });
+        deflateRaw(pdf);
+        return pdf.save();
+      });
+    });
+  }
 
   return {
     // уровень API модуля: app.js проверяет его и отказывается подписывать со старой
     // копией из кэша (2 = Claims с местами метапелет по дням и полем slot.day;
-    // 3 = inspect / shrink / метка подписанного бланка, v6.14)
-    apiLevel: 3,
+    // 3 = inspect / shrink / метка подписанного бланка, v6.14;
+    // 4 = документы: места на любой странице с поворотом, loadDoc / renderDocPage /
+    // findSignHints / imageToPdf, v6.16)
+    apiLevel: 4,
     ensureLibs: ensureLibs,
     parse: parse,
     parseMonth: parseMonth,
@@ -483,6 +570,10 @@ window.MetapelTimesheet = (function () {
     photoPage: photoPage,
     signHintMatch: signHintMatch,
     hintPlace: hintPlace,
+    loadDoc: loadDoc,
+    renderDocPage: renderDocPage,
+    findSignHints: findSignHints,
+    imageToPdf: imageToPdf,
     u8FromDataUrl: u8FromDataUrl,
     bytesToDataUrl: bytesToDataUrl
   };

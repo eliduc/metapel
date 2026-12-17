@@ -514,7 +514,7 @@
     eq('computeSlots: у места метапелет — число месяца (для окна «день k из N»)',
       kinds(claimsR, 'care-day').map(function (s) { return s.day; }), [1, 2, 3, 6, 7]);
     eq('computeSlots: в бланке Claims недельных мест столько же', kinds(claimsR, 'family-week').length, 2);
-    eq('модуль подписи: уровень API 3 (app.js отказывается работать со старой копией)', TSG.apiLevel, 3);
+    eq('модуль подписи: уровень API 4 (app.js и docs.js отказываются работать со старой копией)', TSG.apiLevel, 4);
     eq('computeSlots: недели пронумерованы по порядку',
       kinds(claimsR, 'family-week').map(function (s) { return s.week; }), [1, 2]);
     eq('computeSlots: у недели — её рабочие дни (для окна «неделя k из N»)',
